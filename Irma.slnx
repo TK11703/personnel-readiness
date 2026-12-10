@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Irma.Api/Irma.Api.csproj" />
+    <Project Path="src/Irma.AppHost/Irma.AppHost.csproj" />
+    <Project Path="src/Irma.ServiceDefaults/Irma.ServiceDefaults.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Irma.Api.Tests/Irma.Api.Tests.csproj" />
+  </Folder>
+</Solution>

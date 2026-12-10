@@ -1,0 +1,31 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "address": {
+          "countryRegion": { "name": "United States" },
+          "adminDistricts": [{ "shortName": "WA" }, { "shortName": "King County" }],
+          "formattedAddress": "15127 NE 24th St, Redmond, WA 98052",
+          "streetName": "NE 24th St",
+          "streetNumber": "15127",
+          "locality": "Redmond",
+          "postalCode": "98052",
+          "addressLine": "15127 NE 24th St"
+        },
+        "type": "Address",
+        "confidence": "High",
+        "matchCodes": ["Good"],
+        "geocodePoints": [
+          {
+            "geometry": { "type": "Point", "coordinates": [-122.138681, 47.630358] },
+            "calculationMethod": "Rooftop",
+            "usageTypes": ["Display"]
+          }
+        ]
+      },
+      "geometry": { "type": "Point", "coordinates": [-122.138681, 47.630358] }
+    }
+  ]
+}

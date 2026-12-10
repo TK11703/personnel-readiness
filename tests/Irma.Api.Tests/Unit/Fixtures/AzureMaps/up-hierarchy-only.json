@@ -1,0 +1,35 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "address": { "formattedAddress": "Main St, Springfield, IL 62701", "locality": "Springfield" },
+        "type": "RoadBlock",
+        "confidence": "Medium",
+        "matchCodes": ["UpHierarchy", "Ambiguous"]
+      },
+      "geometry": { "type": "Point", "coordinates": [-89.65, 39.8] }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "address": { "formattedAddress": "Springfield, IL 62701", "postalCode": "62701" },
+        "type": "Postcode1",
+        "confidence": "High",
+        "matchCodes": ["UpHierarchy"]
+      },
+      "geometry": { "type": "Point", "coordinates": [-89.64, 39.79] }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "address": { "formattedAddress": "99999 Nowhere Ln, Springfield, IL 62701" },
+        "type": "Address",
+        "confidence": "Low",
+        "matchCodes": ["UpHierarchy"]
+      },
+      "geometry": { "type": "Point", "coordinates": [-89.64, 39.79] }
+    }
+  ]
+}

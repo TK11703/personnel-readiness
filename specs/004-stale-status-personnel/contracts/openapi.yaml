@@ -1,0 +1,118 @@
+openapi: 3.0.3
+info:
+  title: IRMA API - stale status personnel changes
+  version: 1.4.0
+  description: >
+    Additive changes to the shared contract (`specs/001-readiness-dashboard-scheduling/contracts/openapi.yaml`)
+    for stale-status personnel. When implementing, merge these changes into that document (it is the single
+    contract used by contract tests and `npm run gen:api`) and set its version to 1.4.0. Operations and
+    schemas not listed here are unchanged. Existing `Dashboard` fields keep their meaning; `needsAttention`
+    is added.
+servers:
+  - url: /api/v1
+security:
+  - bearerAuth: []
+paths:
+  /dashboard:
+    get:
+      summary: Status counts, needs-attention (stale) personnel, recent status changes, and upcoming events
+      operationId: getDashboard
+      x-roles: [User, Administrator]
+      responses:
+        "200":
+          description: Dashboard summary
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Dashboard" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /personnel/stale:
+    get:
+      summary: Active personnel whose last status update is older than the configured threshold
+      description: >
+        Longest overdue first. A person's last status update is their most recent status change, or the
+        time they were added if they have none. Stale means that time is earlier than now minus the
+        configured number of months (`StatusFreshness:StaleAfterMonths`, default 3).
+      operationId: listStalePersonnel
+      x-roles: [User, Administrator]
+      parameters:
+        - { name: status, in: query, schema: { $ref: "#/components/schemas/ReadinessStatus" } }
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: pageSize, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+      responses:
+        "200":
+          description: A page of stale personnel
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StalePersonnelPage" }
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+components:
+  schemas:
+    StalePerson:
+      type: object
+      required: [id, displayName, email, status, lastStatusUpdateAt]
+      properties:
+        id: { type: string, format: uuid }
+        displayName: { type: string }
+        email: { type: string }
+        status: { $ref: "#/components/schemas/ReadinessStatus" }
+        lastStatusUpdateAt: { type: string, format: date-time }
+    StalePersonnelPage:
+      type: object
+      required: [thresholdMonths, items, total, page, pageSize]
+      properties:
+        thresholdMonths:
+          type: integer
+          description: The configured number of months after which a status is stale.
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/StalePerson" }
+        total: { type: integer }
+        page: { type: integer }
+        pageSize: { type: integer }
+    NeedsAttention:
+      type: object
+      required: [thresholdMonths, total, items]
+      properties:
+        thresholdMonths: { type: integer }
+        total:
+          type: integer
+          description: Number of stale people; equals `total` from `listStalePersonnel` with no filter.
+        items:
+          type: array
+          maxItems: 6
+          description: The longest-overdue stale people.
+          items:
+            type: object
+            required: [personId, displayName, status, lastStatusUpdateAt]
+            properties:
+              personId: { type: string, format: uuid }
+              displayName: { type: string }
+              status: { $ref: "#/components/schemas/ReadinessStatus" }
+              lastStatusUpdateAt: { type: string, format: date-time }
+    Dashboard:
+      type: object
+      required: [counts, needsAttention, recentChanges, upcomingEvents]
+      properties:
+        counts:
+          type: object
+          required: [red, yellow, green, total]
+          properties:
+            red: { type: integer }
+            yellow: { type: integer }
+            green: { type: integer }
+            total: { type: integer }
+        needsAttention: { $ref: "#/components/schemas/NeedsAttention" }
+        recentChanges:
+          type: array
+          items:
+            allOf:
+              - { $ref: "#/components/schemas/StatusChange" }
+              - type: object
+                properties:
+                  personName: { type: string }
+        upcomingEvents:
+          type: array
+          items: { $ref: "#/components/schemas/UpcomingEvent" }

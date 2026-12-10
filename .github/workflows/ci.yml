@@ -1,0 +1,64 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  api:
+    name: API build and tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet restore Irma.slnx
+      - run: dotnet build Irma.slnx --no-restore -c Release
+      # Integration tests start a SQL Server container (Docker is available on ubuntu runners).
+      - run: dotnet test tests/Irma.Api.Tests --no-build -c Release
+
+  web:
+    name: Web lint, tests and browser tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: src/Irma.Web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: src/Irma.Web/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run format:check
+      - run: npx tsc -b
+      - run: npm test
+      - name: API types match the contract
+        run: |
+          npm run gen:api
+          git diff --exit-code -- src/api/schema.d.ts
+      - run: npx playwright install --with-deps chromium
+      - run: npm run e2e
+
+  infra:
+    name: Bicep validation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: az bicep build --file infra/main.bicep --stdout > /dev/null
+
+  containers:
+    name: Container images build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -f src/Irma.Api/Dockerfile -t irma-api:ci .
+      - run: docker build -t irma-web:ci src/Irma.Web

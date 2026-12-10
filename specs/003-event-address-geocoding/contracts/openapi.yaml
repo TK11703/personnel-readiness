@@ -1,0 +1,135 @@
+openapi: 3.0.3
+info:
+  title: IRMA API - event address changes
+  version: 1.2.0
+  description: >
+    Additive changes to the shared contract (`specs/001-readiness-dashboard-scheduling/contracts/openapi.yaml`)
+    for event addresses. When implementing, merge these schema changes into that document (it is the single
+    contract used by contract tests and `npm run gen:api`) and set its version to 1.2.0. Operations not
+    listed here are unchanged. There is no new endpoint: the form calls the existing `lookupAddress`
+    operation (`POST /personnel/address-lookup`, Administrator only) defined by feature 002.
+servers:
+  - url: /api/v1
+security:
+  - bearerAuth: []
+paths:
+  /events:
+    post:
+      summary: Create an event (coordinates required; address optional)
+      operationId: createEvent
+      x-roles: [Administrator]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/EventInput" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EventDetail" }
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /events/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    put:
+      summary: Edit an event
+      description: >
+        `location` is required, as before. `address` is the complete new value: null or blank clears the
+        stored address. The API does not geocode on save and does not check that the address agrees with the
+        coordinates; the event form keeps them consistent.
+      operationId: updateEvent
+      x-roles: [Administrator]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/EventInput" }
+      responses:
+        "200":
+          description: Updated event
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EventDetail" }
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  responses:
+    Unauthorized: { description: Missing or invalid token }
+    Forbidden: { description: Authenticated but not permitted for this role }
+    NotFound: { description: Resource not found }
+    ValidationError:
+      description: Request failed validation (for example an address longer than 500 characters)
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/ValidationProblem" }
+  schemas:
+    GeoPoint:
+      type: object
+      required: [latitude, longitude]
+      properties:
+        latitude: { type: number, minimum: -90, maximum: 90 }
+        longitude: { type: number, minimum: -180, maximum: 180 }
+    EventInput:
+      type: object
+      required: [title, startsAt, endsAt, location, radiusMiles]
+      properties:
+        title: { type: string, maxLength: 200 }
+        startsAt: { type: string, format: date-time }
+        endsAt: { type: string, format: date-time }
+        location:
+          allOf: [{ $ref: "#/components/schemas/GeoPoint" }]
+          description: Required. Entered directly or filled in by validating an address.
+        locationLabel: { type: string, maxLength: 200, nullable: true }
+        address:
+          type: string
+          maxLength: 500
+          nullable: true
+          description: >
+            Optional. Send only an address that was validated with `lookupAddress` and still matches; the
+            event form drops it when the coordinates are edited by hand. Stored trimmed; blank is stored as null.
+        radiusMiles: { type: number, exclusiveMinimum: true, minimum: 0 }
+    EventDetail:
+      type: object
+      required: [id, title, startsAt, endsAt, isCancelled, location, radiusMiles, linkedPersonnel, locationUnknownPersonnel]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        startsAt: { type: string, format: date-time }
+        endsAt: { type: string, format: date-time }
+        isCancelled: { type: boolean }
+        location: { $ref: "#/components/schemas/GeoPoint" }
+        locationLabel: { type: string, nullable: true }
+        address:
+          type: string
+          nullable: true
+          description: The validated address saved with the event; null for events without one.
+        radiusMiles: { type: number }
+        linkedPersonnel:
+          type: array
+          items: { type: object }
+          description: Unchanged from the 001 contract.
+        locationUnknownPersonnel:
+          type: array
+          items: { type: object }
+          description: Unchanged from the 001 contract.
+    ValidationProblem:
+      type: object
+      properties:
+        title: { type: string }
+        status: { type: integer }
+        errors:
+          type: object
+          additionalProperties:
+            type: array
+            items: { type: string }

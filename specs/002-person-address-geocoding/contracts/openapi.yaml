@@ -1,0 +1,221 @@
+openapi: 3.0.3
+info:
+  title: IRMA API - person address changes
+  version: 1.1.0
+  description: >
+    Changes to the 001 contract (`specs/001-readiness-dashboard-scheduling/contracts/openapi.yaml`)
+    for person addresses. When implementing, merge these operations and schemas into that
+    document (it is the single contract used by contract tests and `npm run gen:api`) and set
+    its version to 1.1.0. Operations not listed here are unchanged.
+    Breaking change: `PersonInput.location` is removed. Latitude and longitude are derived
+    by the API from the address and are read-only.
+servers:
+  - url: /api/v1
+security:
+  - bearerAuth: []
+paths:
+  /personnel:
+    post:
+      summary: Add a person (address is geocoded on save)
+      operationId: createPerson
+      x-roles: [Administrator]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PersonInput" }
+      responses:
+        "201":
+          description: Created. `address`, `location`, and `locationResolvedAt` are set when an address was supplied.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Person" }
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/AddressNotResolved" }
+        "503": { $ref: "#/components/responses/GeocodingUnavailable" }
+  /personnel/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    put:
+      summary: Edit a person (name, email, address; not status or coordinates)
+      description: >
+        The address is geocoded only when it differs from the stored address. If the address is
+        omitted or unchanged, the stored address and coordinates are left as they are. An empty
+        string clears the address and the derived coordinates.
+      operationId: updatePerson
+      x-roles: [Administrator]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PersonInput" }
+      responses:
+        "200":
+          description: Updated person
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Person" }
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/AddressNotResolved" }
+        "503": { $ref: "#/components/responses/GeocodingUnavailable" }
+  /personnel/address-lookup:
+    post:
+      summary: Preview the matches for an address without saving anything
+      description: >
+        Returns the accepted matches (at most five) so the administrator can confirm the address
+        or pick one. The result is informational only; saving a person always geocodes again on
+        the server. POST is used so addresses are not placed in URLs or access logs.
+      operationId: lookupAddress
+      x-roles: [Administrator]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AddressLookupRequest" }
+      responses:
+        "200":
+          description: One or more matches. A single match, or a top match that is clearly best, is returned first.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AddressLookupResult" }
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/AddressNotResolved" }
+        "503": { $ref: "#/components/responses/GeocodingUnavailable" }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  responses:
+    Unauthorized: { description: Missing or invalid token }
+    Forbidden: { description: Authenticated but not permitted for this role }
+    NotFound: { description: Resource not found }
+    Conflict: { description: Duplicate value (for example email) }
+    ValidationError:
+      description: Request failed validation (for example an address longer than 500 characters)
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/ValidationProblem" }
+    AddressNotResolved:
+      description: >
+        The address could not be turned into one street-level location. Nothing was saved.
+        `code` is `address_not_found` (no usable match) or `address_ambiguous` (several matches;
+        `candidates` lists them so one can be chosen and re-submitted as the address).
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/AddressProblem" }
+    GeocodingUnavailable:
+      description: The address lookup service is temporarily unavailable. Nothing was saved; try again later.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/AddressProblem" }
+  schemas:
+    GeoPoint:
+      type: object
+      required: [latitude, longitude]
+      properties:
+        latitude: { type: number, minimum: -90, maximum: 90 }
+        longitude: { type: number, minimum: -180, maximum: 180 }
+    Person:
+      type: object
+      required: [id, displayName, email, status, isActive]
+      properties:
+        id: { type: string, format: uuid }
+        displayName: { type: string }
+        email: { type: string }
+        status:
+          type: string
+          enum: [Red, Yellow, Green]
+        address:
+          type: string
+          nullable: true
+          description: Standardized address from the last successful lookup; null for legacy or cleared addresses.
+        location:
+          allOf: [{ $ref: "#/components/schemas/GeoPoint" }]
+          nullable: true
+          readOnly: true
+          description: Derived from the address by the API. Cannot be set by clients.
+        locationResolvedAt:
+          type: string
+          format: date-time
+          nullable: true
+          readOnly: true
+        isActive: { type: boolean }
+        updatedAt: { type: string, format: date-time }
+    PersonInput:
+      type: object
+      required: [displayName, email]
+      properties:
+        displayName: { type: string, maxLength: 200 }
+        email: { type: string, format: email, maxLength: 320 }
+        status:
+          type: string
+          enum: [Red, Yellow, Green]
+          description: Create only; defaults to Green when omitted. Ignored on update.
+        address:
+          type: string
+          maxLength: 500
+          nullable: true
+          description: >
+            Free-form address. Omit or leave unchanged to keep the stored address and coordinates;
+            an empty string clears them. Any `location` property sent by a client is ignored.
+    AddressLookupRequest:
+      type: object
+      required: [address]
+      properties:
+        address: { type: string, minLength: 1, maxLength: 500 }
+    AddressMatch:
+      type: object
+      required: [formattedAddress, location, confidence]
+      properties:
+        formattedAddress: { type: string }
+        location: { $ref: "#/components/schemas/GeoPoint" }
+        confidence:
+          type: string
+          enum: [High, Medium, Low]
+    AddressLookupResult:
+      type: object
+      required: [matches]
+      properties:
+        matches:
+          type: array
+          minItems: 1
+          maxItems: 5
+          items: { $ref: "#/components/schemas/AddressMatch" }
+    AddressProblem:
+      type: object
+      description: RFC 9457 problem details with an extra machine-readable code.
+      required: [status, code]
+      properties:
+        type: { type: string }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        code:
+          type: string
+          enum: [address_not_found, address_ambiguous, geocoding_unavailable]
+        candidates:
+          type: array
+          maxItems: 5
+          description: Present only for `address_ambiguous`.
+          items: { $ref: "#/components/schemas/AddressMatch" }
+    ValidationProblem:
+      type: object
+      properties:
+        title: { type: string }
+        status: { type: integer }
+        errors:
+          type: object
+          additionalProperties:
+            type: array
+            items: { type: string }

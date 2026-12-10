@@ -1,0 +1,632 @@
+openapi: 3.0.3
+info:
+  title: IRMA API
+  version: 1.4.0
+  description: >
+    Readiness, dashboard, and event scheduling API. All endpoints require a valid
+    Microsoft Entra ID access token. Roles come from the token's `roles` claim:
+    `User` and `Administrator` (Administrator includes every User ability).
+servers:
+  - url: /api/v1
+security:
+  - bearerAuth: []
+paths:
+  /me:
+    get:
+      summary: Current user identity and roles
+      operationId: getMe
+      x-roles: [User, Administrator]
+      responses:
+        "200":
+          description: Current user
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Me" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /dashboard:
+    get:
+      summary: Status counts, needs-attention (stale) personnel, recent status changes, and upcoming events
+      operationId: getDashboard
+      x-roles: [User, Administrator]
+      responses:
+        "200":
+          description: Dashboard summary
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Dashboard" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /personnel/stale:
+    get:
+      summary: Active personnel whose last status update is older than the configured threshold
+      description: >
+        Longest overdue first. A person's last status update is their most recent status change, or the
+        time they were added if they have none. Stale means that time is earlier than now minus the
+        configured number of months (`StatusFreshness:StaleAfterMonths`, default 3).
+      operationId: listStalePersonnel
+      x-roles: [User, Administrator]
+      parameters:
+        - { name: status, in: query, schema: { $ref: "#/components/schemas/ReadinessStatus" } }
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: pageSize, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+      responses:
+        "200":
+          description: A page of stale personnel
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StalePersonnelPage" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /personnel:
+    get:
+      summary: List personnel (supports dashboard drill-down)
+      operationId: listPersonnel
+      x-roles: [User, Administrator]
+      parameters:
+        - { name: status, in: query, schema: { $ref: "#/components/schemas/ReadinessStatus" } }
+        - { name: search, in: query, schema: { type: string, maxLength: 200 } }
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: pageSize, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+      responses:
+        "200":
+          description: A page of personnel
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PersonnelPage" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      summary: Add a person (address is geocoded on save)
+      operationId: createPerson
+      x-roles: [Administrator]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PersonInput" }
+      responses:
+        "201":
+          description: Created (status defaults to Green when omitted). `address`, `location`, and `locationResolvedAt` are set when an address was supplied.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Person" }
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/AddressNotResolved" }
+        "503": { $ref: "#/components/responses/GeocodingUnavailable" }
+  /personnel/address-lookup:
+    post:
+      summary: Preview the matches for an address without saving anything
+      description: >
+        Returns the accepted matches (at most five) so the administrator can confirm the address
+        or pick one. The result is informational only; saving a person always geocodes again on
+        the server. POST is used so addresses are not placed in URLs or access logs.
+      operationId: lookupAddress
+      x-roles: [Administrator]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AddressLookupRequest" }
+      responses:
+        "200":
+          description: One or more matches. A single match, or a top match that is clearly best, is returned first.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AddressLookupResult" }
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/AddressNotResolved" }
+        "503": { $ref: "#/components/responses/GeocodingUnavailable" }
+  /personnel/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      summary: Get a person
+      operationId: getPerson
+      x-roles: [User, Administrator]
+      responses:
+        "200":
+          description: Person
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Person" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    put:
+      summary: Edit a person (name, email, address; not status or coordinates)
+      description: >
+        The address is geocoded only when it differs from the stored address. If the address is
+        omitted or unchanged, the stored address and coordinates are left as they are. An empty
+        string clears the address and the derived coordinates.
+      operationId: updatePerson
+      x-roles: [Administrator]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PersonInput" }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Person" }
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/AddressNotResolved" }
+        "503": { $ref: "#/components/responses/GeocodingUnavailable" }
+    delete:
+      summary: Remove (deactivate) a person; history is retained
+      operationId: removePerson
+      x-roles: [Administrator]
+      responses:
+        "204": { description: Removed }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /personnel/{id}/status:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    put:
+      summary: Change a person's readiness status
+      operationId: changeStatus
+      x-roles: [User, Administrator]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/StatusChangeInput" }
+      responses:
+        "200":
+          description: Updated person
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Person" }
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /personnel/{id}/status-history:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      summary: Status change history for a person, newest first
+      operationId: getStatusHistory
+      x-roles: [User, Administrator]
+      responses:
+        "200":
+          description: History
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/StatusChange" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /events:
+    get:
+      summary: List events in a date range (calendar)
+      operationId: listEvents
+      x-roles: [User, Administrator]
+      parameters:
+        - { name: from, in: query, required: true, schema: { type: string, format: date-time } }
+        - { name: to, in: query, required: true, schema: { type: string, format: date-time } }
+      responses:
+        "200":
+          description: Events overlapping the range
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/EventSummary" }
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      summary: Create an event
+      operationId: createEvent
+      x-roles: [Administrator]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/EventInput" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EventDetail" }
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /events/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      summary: Event with computed linked personnel
+      operationId: getEvent
+      x-roles: [User, Administrator]
+      responses:
+        "200":
+          description: Event detail
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EventDetail" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    put:
+      summary: Edit an event; linked personnel are recalculated
+      operationId: updateEvent
+      x-roles: [Administrator]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/EventInput" }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EventDetail" }
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /maps/tiles/{zoom}/{x}/{y}:
+    get:
+      summary: A base-map tile proxied from Azure Maps
+      description: >
+        Lets the web app draw a map without holding a Maps credential. Responses are images and may be
+        cached privately by the browser.
+      operationId: getMapTile
+      x-roles: [User, Administrator]
+      parameters:
+        - { name: zoom, in: path, required: true, schema: { type: integer, minimum: 0, maximum: 19 } }
+        - { name: x, in: path, required: true, schema: { type: integer, minimum: 0 } }
+        - { name: y, in: path, required: true, schema: { type: integer, minimum: 0 } }
+        - { name: theme, in: query, schema: { type: string, enum: [light, dark], default: light } }
+      responses:
+        "200":
+          description: A 256 px PNG tile
+          content:
+            image/png:
+              schema: { type: string, format: binary }
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "503":
+          description: Map tiles are not available (maps not configured or the service is down)
+  /events/{id}/cancel:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      summary: Cancel an event
+      operationId: cancelEvent
+      x-roles: [Administrator]
+      responses:
+        "200":
+          description: Cancelled
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EventDetail" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  responses:
+    Unauthorized: { description: Missing or invalid token }
+    Forbidden: { description: Authenticated but not permitted for this role }
+    NotFound: { description: Resource not found }
+    Conflict: { description: Duplicate value (for example email) }
+    ValidationError:
+      description: Request failed validation
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/ValidationProblem" }
+    AddressNotResolved:
+      description: >
+        The address could not be turned into one street-level location. Nothing was saved.
+        `code` is `address_not_found` (no usable match) or `address_ambiguous` (several matches;
+        `candidates` lists them so one can be chosen and re-submitted as the address).
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/AddressProblem" }
+    GeocodingUnavailable:
+      description: The address lookup service is temporarily unavailable. Nothing was saved; try again later.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/AddressProblem" }
+  schemas:
+    ReadinessStatus:
+      type: string
+      enum: [Red, Yellow, Green]
+    GeoPoint:
+      type: object
+      required: [latitude, longitude]
+      properties:
+        latitude: { type: number, minimum: -90, maximum: 90 }
+        longitude: { type: number, minimum: -180, maximum: 180 }
+    Me:
+      type: object
+      required: [displayName, roles]
+      properties:
+        displayName: { type: string }
+        email: { type: string }
+        personId: { type: string, format: uuid, nullable: true }
+        roles:
+          type: array
+          items: { type: string, enum: [User, Administrator] }
+    Person:
+      type: object
+      required: [id, displayName, email, status, isActive]
+      properties:
+        id: { type: string, format: uuid }
+        displayName: { type: string }
+        email: { type: string }
+        status: { $ref: "#/components/schemas/ReadinessStatus" }
+        address:
+          type: string
+          nullable: true
+          description: Standardized address from the last successful lookup; null for legacy or cleared addresses.
+        location:
+          allOf: [{ $ref: "#/components/schemas/GeoPoint" }]
+          nullable: true
+          readOnly: true
+          description: Derived from the address by the API. Cannot be set by clients.
+        locationResolvedAt:
+          type: string
+          format: date-time
+          nullable: true
+          readOnly: true
+        isActive: { type: boolean }
+        updatedAt: { type: string, format: date-time }
+    PersonInput:
+      type: object
+      required: [displayName, email]
+      properties:
+        displayName: { type: string, maxLength: 200 }
+        email: { type: string, format: email, maxLength: 320 }
+        status:
+          allOf: [{ $ref: "#/components/schemas/ReadinessStatus" }]
+          description: Create only; defaults to Green when omitted. Ignored on update.
+        address:
+          type: string
+          maxLength: 500
+          nullable: true
+          description: >
+            Free-form address. Omit or leave unchanged to keep the stored address and coordinates;
+            an empty string clears them. Any `location` property sent by a client is ignored.
+    AddressLookupRequest:
+      type: object
+      required: [address]
+      properties:
+        address: { type: string, minLength: 1, maxLength: 500 }
+    AddressMatch:
+      type: object
+      required: [formattedAddress, location, confidence]
+      properties:
+        formattedAddress: { type: string }
+        location: { $ref: "#/components/schemas/GeoPoint" }
+        confidence:
+          type: string
+          enum: [High, Medium, Low]
+    AddressLookupResult:
+      type: object
+      required: [matches]
+      properties:
+        matches:
+          type: array
+          minItems: 1
+          maxItems: 5
+          items: { $ref: "#/components/schemas/AddressMatch" }
+    AddressProblem:
+      type: object
+      description: RFC 9457 problem details with an extra machine-readable code.
+      required: [status, code]
+      properties:
+        type: { type: string }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        code:
+          type: string
+          enum: [address_not_found, address_ambiguous, geocoding_unavailable]
+        candidates:
+          type: array
+          maxItems: 5
+          description: Present only for `address_ambiguous`.
+          items: { $ref: "#/components/schemas/AddressMatch" }
+    PersonnelPage:
+      type: object
+      required: [items, total, page, pageSize]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Person" }
+        total: { type: integer }
+        page: { type: integer }
+        pageSize: { type: integer }
+    StatusChangeInput:
+      type: object
+      required: [status]
+      properties:
+        status: { $ref: "#/components/schemas/ReadinessStatus" }
+        note: { type: string, maxLength: 1000, nullable: true }
+    StatusChange:
+      type: object
+      required: [id, personId, newStatus, changedByName, changedAt]
+      properties:
+        id: { type: string, format: uuid }
+        personId: { type: string, format: uuid }
+        previousStatus:
+          allOf: [{ $ref: "#/components/schemas/ReadinessStatus" }]
+          nullable: true
+        newStatus: { $ref: "#/components/schemas/ReadinessStatus" }
+        note: { type: string, nullable: true }
+        changedByName: { type: string }
+        changedAt: { type: string, format: date-time }
+    StalePerson:
+      type: object
+      required: [id, displayName, email, status, lastStatusUpdateAt]
+      properties:
+        id: { type: string, format: uuid }
+        displayName: { type: string }
+        email: { type: string }
+        status: { $ref: "#/components/schemas/ReadinessStatus" }
+        lastStatusUpdateAt: { type: string, format: date-time }
+    StalePersonnelPage:
+      type: object
+      required: [thresholdMonths, items, total, page, pageSize]
+      properties:
+        thresholdMonths:
+          type: integer
+          description: The configured number of months after which a status is stale.
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/StalePerson" }
+        total: { type: integer }
+        page: { type: integer }
+        pageSize: { type: integer }
+    NeedsAttention:
+      type: object
+      required: [thresholdMonths, total, items]
+      properties:
+        thresholdMonths: { type: integer }
+        total:
+          type: integer
+          description: Number of stale people; equals `total` from `listStalePersonnel` with no filter.
+        items:
+          type: array
+          maxItems: 6
+          description: The longest-overdue stale people.
+          items:
+            type: object
+            required: [personId, displayName, status, lastStatusUpdateAt]
+            properties:
+              personId: { type: string, format: uuid }
+              displayName: { type: string }
+              status: { $ref: "#/components/schemas/ReadinessStatus" }
+              lastStatusUpdateAt: { type: string, format: date-time }
+    Dashboard:
+      type: object
+      required: [counts, needsAttention, recentChanges, upcomingEvents]
+      properties:
+        counts:
+          type: object
+          required: [red, yellow, green, total]
+          properties:
+            red: { type: integer }
+            yellow: { type: integer }
+            green: { type: integer }
+            total: { type: integer }
+        needsAttention: { $ref: "#/components/schemas/NeedsAttention" }
+        recentChanges:
+          type: array
+          items:
+            allOf:
+              - { $ref: "#/components/schemas/StatusChange" }
+              - type: object
+                properties:
+                  personName: { type: string }
+        upcomingEvents:
+          type: array
+          items: { $ref: "#/components/schemas/UpcomingEvent" }
+    EventInput:
+      type: object
+      required: [title, startsAt, endsAt, location, radiusMiles]
+      properties:
+        title: { type: string, maxLength: 200 }
+        startsAt: { type: string, format: date-time }
+        endsAt: { type: string, format: date-time }
+        location: { $ref: "#/components/schemas/GeoPoint" }
+        locationLabel: { type: string, maxLength: 200, nullable: true }
+        address:
+          type: string
+          maxLength: 500
+          nullable: true
+          description: >
+            Optional. Send only an address that was validated with `lookupAddress` and still matches; the
+            event form drops it when the coordinates are edited by hand. Stored trimmed; blank is stored as null.
+            On update this is the complete new value: null or blank clears it.
+        radiusMiles: { type: number, exclusiveMinimum: true, minimum: 0 }
+    EventSummary:
+      type: object
+      required: [id, title, startsAt, endsAt, isCancelled]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        startsAt: { type: string, format: date-time }
+        endsAt: { type: string, format: date-time }
+        isCancelled: { type: boolean }
+    UpcomingEvent:
+      allOf:
+        - { $ref: "#/components/schemas/EventSummary" }
+        - type: object
+          required: [radiusMiles, linkedCount, redCount]
+          properties:
+            locationLabel: { type: string, nullable: true }
+            radiusMiles: { type: number }
+            linkedCount: { type: integer, description: People whose location is inside the radius. }
+            redCount: { type: integer, description: Red people inside the radius. }
+    LinkedPerson:
+      type: object
+      required: [personId, displayName, status, distanceMiles, overlapsOtherEvent, location]
+      properties:
+        personId: { type: string, format: uuid }
+        displayName: { type: string }
+        status: { $ref: "#/components/schemas/ReadinessStatus" }
+        distanceMiles: { type: number }
+        overlapsOtherEvent: { type: boolean }
+        location: { $ref: "#/components/schemas/GeoPoint" }
+    EventDetail:
+      allOf:
+        - { $ref: "#/components/schemas/EventSummary" }
+        - type: object
+          required: [location, radiusMiles, linkedPersonnel, locationUnknownPersonnel]
+          properties:
+            location: { $ref: "#/components/schemas/GeoPoint" }
+            locationLabel: { type: string, nullable: true }
+            address:
+              type: string
+              nullable: true
+              description: The validated address saved with the event; null for events without one.
+            radiusMiles: { type: number }
+            linkedPersonnel:
+              type: array
+              items: { $ref: "#/components/schemas/LinkedPerson" }
+            locationUnknownPersonnel:
+              type: array
+              items:
+                type: object
+                required: [personId, displayName]
+                properties:
+                  personId: { type: string, format: uuid }
+                  displayName: { type: string }
+    ValidationProblem:
+      type: object
+      properties:
+        title: { type: string }
+        status: { type: integer }
+        errors:
+          type: object
+          additionalProperties:
+            type: array
+            items: { type: string }

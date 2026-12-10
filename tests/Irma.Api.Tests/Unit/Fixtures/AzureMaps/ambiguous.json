@@ -1,0 +1,25 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "address": { "formattedAddress": "128 N Main St, Springfield, IL 62701", "locality": "Springfield" },
+        "type": "Address",
+        "confidence": "Medium",
+        "matchCodes": ["Ambiguous"]
+      },
+      "geometry": { "type": "Point", "coordinates": [-89.6501, 39.8017] }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "address": { "formattedAddress": "128 S Main St, Springfield, IL 62701", "locality": "Springfield" },
+        "type": "Address",
+        "confidence": "Medium",
+        "matchCodes": ["Ambiguous"]
+      },
+      "geometry": { "type": "Point", "coordinates": [-89.6502, 39.7961] }
+    }
+  ]
+}

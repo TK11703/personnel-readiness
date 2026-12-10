@@ -1,0 +1,23 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/Azure/azure-dev/main/schemas/v1.0/azure.yaml.json
+
+name: irma
+infra:
+  provider: bicep
+  path: infra
+services:
+  api:
+    project: ./src/Irma.Api
+    language: dotnet
+    host: containerapp
+    docker:
+      path: ./Dockerfile
+      # The API image builds from the repository root (it also needs the ServiceDefaults project).
+      context: ../..
+      # Build in the registry so the build does not depend on the local network (TLS inspection breaks NuGet restore).
+      remoteBuild: true
+  web:
+    project: ./src/Irma.Web
+    language: js
+    host: containerapp
+    docker:
+      path: ./Dockerfile
