@@ -87,13 +87,13 @@ Infrastructure is the hand-written Bicep in `infra/` (Container Apps environment
 
 ### One-time setup
 
-1. Create a GitHub environment named `production` and set these environment **variables** (none are secrets; no passwords are used):
-   `AZURE_ENV_NAME`, `AZURE_LOCATION`, `AZURE_SUBSCRIPTION_ID`, `AZURE_TENANT_ID`, `AZURE_CLIENT_ID` (the deployer identity, set up for GitHub OIDC with Contributor and User Access Administrator on the subscription or resource group), `ENTRA_TENANT_ID`, `ENTRA_API_CLIENT_ID`, `ENTRA_WEB_CLIENT_ID`, `ENTRA_API_SCOPE`, `SQL_SERVER_FQDN`, `SQL_DATABASE_NAME`. For Azure Government also set `AZURE_CLOUD=AzureUSGovernment`; the sign-in host and the GitHub OIDC audience are then taken from the target cloud by the Bicep.
-2. Run `azd provision` once (locally with the same values in `azd env`, or via the workflow). It creates the identities and prints `API_IDENTITY_NAME`, `MIGRATION_IDENTITY_NAME`, and `WEB_URI`.
+1. Sign in with `az login` and `azd auth login` (for Azure Government run `az cloud set --name AzureUSGovernment` first), create an azd environment with `azd env new`, and set these values with `azd env set` (none are secrets; no passwords are used):
+   `AZURE_ENV_NAME`, `AZURE_LOCATION`, `AZURE_SUBSCRIPTION_ID`, `ENTRA_TENANT_ID`, `ENTRA_API_CLIENT_ID`, `ENTRA_WEB_CLIENT_ID`, `ENTRA_API_SCOPE`, `SQL_SERVER_FQDN`, `SQL_DATABASE_NAME`. Your account needs Contributor and User Access Administrator on the subscription or resource group.
+2. Run `azd provision` once. It creates the identities and prints `API_IDENTITY_NAME`, `MIGRATION_IDENTITY_NAME`, and `WEB_URI`.
 3. Add `WEB_URI` as a redirect URI on the SPA registration.
 4. As a Microsoft Entra admin of the SQL server, run `infra/sql/grant-identities.sql` against the database (sqlcmd variables `ApiIdentity` and `MigrationIdentity`). The API identity gets read/write only; the migration identity can change schema.
-5. Make sure the SQL server firewall lets the GitHub-hosted runner reach it (or use a self-hosted runner or private networking).
+5. Make sure the SQL server firewall lets your machine reach it.
 
 ### Every deployment
 
-The `Deploy` workflow runs on `main`: it calls `ci.yml`, provisions, builds the EF Core migration bundle, applies it as the migration identity, then runs `azd deploy`. Re-run the validation scenarios against `WEB_URI` afterwards.
+Run `./infra/azure/deploy.ps1` (add `-Cloud AzureUSGovernment` if needed). It provisions, builds the EF Core migration bundle, applies it as the signed-in user, then runs `azd deploy`. Tests run in CI, not here. Re-run the validation scenarios against `WEB_URI` afterwards.

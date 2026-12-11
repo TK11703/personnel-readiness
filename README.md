@@ -207,19 +207,19 @@ The [CI workflow](.github/workflows/ci.yml) also validates Bicep and builds both
 
 ## Deploy and Operate
 
-Deployment is configured in [azure.yaml](azure.yaml), [infra/main.bicep](infra/main.bicep), and the [Deploy workflow](.github/workflows/deploy.yml). Deployment provisions billable Azure resources; it is separate from the local startup steps above.
+Deployment is configured in [azure.yaml](azure.yaml) and [infra/main.bicep](infra/main.bicep), and is run with [infra/azure/deploy.ps1](infra/azure/deploy.ps1). Deployment provisions billable Azure resources; it is separate from the local startup steps above.
 
 During provisioning, all Azure resources defined by this project are created if they do not already exist, with one exception: the Azure SQL database is expected to exist first and is reused.
 
 The intended sequence is:
 
-1. Prepare the Entra registrations, an existing Azure SQL database, and the GitHub `production` environment configuration.
+1. Prepare the Entra registrations, an existing Azure SQL database, and an azd environment with the required values.
 2. Provision infrastructure and obtain the web URL and managed identity outputs.
 3. Add the deployed web URL to the SPA registration and grant the API and migration identities their database permissions.
 4. Apply the EF Core migration bundle using the migration identity, then deploy the API and web containers.
 5. Verify real sign-in, authorization, readiness updates, and Maps-dependent workflows.
 
-The API identity has data read/write access; the separate migration identity has schema-change permissions. The deployment workflow runs after CI on pushes to `main` and can also be started manually. SQL network access must permit the migration runner to connect.
+The API identity has data read/write access; the separate migration identity has schema-change permissions. `deploy.ps1` runs provisioning, the migration bundle (as the signed-in user), and the container deployment. SQL network access must permit the machine running it to connect.
 
 If the SQL database is not already present, create it first with [infra/azure/create-sql-database.ps1](infra/azure/create-sql-database.ps1), then continue with provisioning and deployment.
 
@@ -237,7 +237,7 @@ Personnel, location, and readiness data are sensitive. Do not commit credentials
 | [src/Irma.ServiceDefaults](src/Irma.ServiceDefaults) | Shared health checks, telemetry, and service configuration |
 | [tests/Irma.Api.Tests](tests/Irma.Api.Tests) | API unit, integration, and contract tests |
 | [infra](infra) | Bicep, SQL identity grants, and setup/seed helpers |
-| [.github/workflows](.github/workflows) | CI and deployment pipelines |
+| [.github/workflows](.github/workflows) | CI pipeline |
 | [specs](specs) | Feature requirements, design research, plans, contracts, and validation guides |
 | [docs](docs) | Application screenshots |
 
